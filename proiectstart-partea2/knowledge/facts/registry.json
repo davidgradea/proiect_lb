@@ -1,0 +1,8 @@
+[
+  {
+    "id": "startup_frameworks",
+    "name": "Startup Frameworks Reference",
+    "description": "Common startup frameworks (Lean Canvas, AARRR, SWOT, ICE/RICE, fundraising stages) for structuring advice",
+    "always_load": true
+  }
+]
