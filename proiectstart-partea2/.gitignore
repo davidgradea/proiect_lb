@@ -6,3 +6,6 @@ webapp/data/
 __pycache__/
 *.pyc
 *.pyo
+
+# Generated artifact - regenerated on startup by generate_and_save_embeddings()
+embeddings.json

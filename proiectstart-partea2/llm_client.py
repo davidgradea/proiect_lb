@@ -5,17 +5,21 @@ This module is responsible for all communication
 with the language model.
 """
  
+import logging
+
 from openai import OpenAI
- 
+
 from config import (
     MODEL_NAME,
     AZURE_ENDPOINT,
     API_KEY
 )
- 
+
 from tools.tool import Tool
- 
- 
+
+logger = logging.getLogger(__name__)
+
+
 class LLMClient:
  
     def __init__(self):
@@ -51,8 +55,8 @@ class LLMClient:
             response = self.client.chat.completions.create(
                 **kwargs
             )
-        except Exception as e:
-            print(f"[ERROR] LLM request failed: {e}")
+        except Exception:
+            logger.exception("LLM request failed")
             return {
                 "message": {
                     "role": "assistant",

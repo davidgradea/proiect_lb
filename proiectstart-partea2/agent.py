@@ -1,14 +1,13 @@
-"""Core agent orchestration.
-The agent coordinates communication between
-the conversation context and the language model."""
-
 import json
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from embeddings_client import EmbeddingsClient
 from config import (
     RAG_TOP_K, RAG_MIN_SIMILARITY, MAX_CONTEXT_TOKENS, KEEP_LAST_TURNS,
     MAX_TOOL_ROUNDS, MODEL_NAME, SUMMARY_MODEL_NAME
 )
+
+logger = logging.getLogger(__name__)
 
 NO_RESPONSE_FALLBACK = (
     "Nu am putut genera un răspuns pentru asta acum. "
@@ -20,9 +19,6 @@ SUMMARIZATION_SYSTEM_PROMPT = (
     "Păstrează cifre, decizii și fapte concrete menționate. Maxim 150 de cuvinte."
 )
 
-# Automatic model selection: short messages with no business-y content are
-# routed to the small/fast model; anything that looks like a substantive
-# startup question goes to the main model.
 SIMPLE_MESSAGE_MAX_WORDS = 8
 
 SUBSTANTIVE_KEYWORDS = (
@@ -45,27 +41,26 @@ class Agent:
         arguments = tc["function"]["arguments"]
         tool_id = tc["id"]
 
-        # Parse arguments if they're a JSON string
         if isinstance(arguments, str):
             try:
                 arguments = json.loads(arguments)
             except json.JSONDecodeError:
                 arguments = {}
 
-        print(f"\n[THINKING] Model wants to call tool: {tool_name}")
-        print(f"[THINKING] With arguments: {arguments}")
+        logger.debug("Model wants to call tool: %s", tool_name)
+        logger.debug("With arguments: %s", arguments)
 
         tool = self.tools.get(tool_name)
         if tool:
             try:
                 result = tool.callback(**arguments)
             except Exception as e:
-                print(f"[ERROR] Tool '{tool_name}' failed: {e}")
+                logger.exception("Tool '%s' failed", tool_name)
                 result = f"Tool '{tool_name}' failed with an error: {e}"
         else:
             result = f"Tool '{tool_name}' not found"
 
-        print(f"[THINKING] Tool result: {result}\n")
+        logger.debug("Tool result: %s", result)
 
         return {
             "role": "tool",
@@ -81,14 +76,7 @@ class Agent:
             return list(executor.map(self._execute_tool_call, tool_calls))
 
     def _enhance_system_prompt_with_search_results(self, user_message):
-        """
-        Enhance the system prompt with semantically relevant chunks.
-        
-        Performs semantic search on the user message and adds the most
-        relevant chunks to the system prompt for context.
-        """
         try:
-            # Perform semantic search with configurable parameters
             search_results = self.embeddings_client.semantic_search(
                 user_question=user_message,
                 top_k=RAG_TOP_K,
@@ -96,32 +84,25 @@ class Agent:
             )
             
             if search_results:
-                # Build context from search results
                 relevant_context = "## Relevant Information from Knowledge Base:\n\n"
                 for i, result in enumerate(search_results, 1):
                     relevant_context += f"**[{result['document_id']} - Chunk {result['chunk_index']}] (Similarity: {result['similarity']:.2f})**\n"
                     relevant_context += f"{result['content']}\n\n"
 
-                # Rebuild the system prompt as base + this turn's RAG context,
-                # rather than appending onto whatever was already there.
                 self.context.set_rag_context(relevant_context)
 
                 return True
-
-            # Retrieval found nothing above the similarity threshold.
-            # Fallback: proceed without extra context - the agent's identity
-            # already instructs it to rely on general expertise and be
-            # transparent when no specific procedure/fact applies.
-            print("[FALLBACK] No relevant knowledge base results found for this question.")
+            logger.info("No relevant knowledge base results found for this question.")
             self.context.set_rag_context(None)
             return False
         except Exception as e:
-            print(f"[FALLBACK] Semantic search unavailable, proceeding without RAG context: {e}")
+            logger.warning(
+                "Semantic search unavailable, proceeding without RAG context: %s",
+                e, exc_info=True
+            )
             return False
 
     def _flatten_turns(self, turns):
-        """Turn raw message dicts from old conversation turns into a plain
-        text transcript suitable for a summarization prompt."""
         lines = []
         for turn in turns:
             for message in turn:
@@ -143,9 +124,7 @@ class Agent:
         return "\n".join(lines)
 
     def _compress_context_if_needed(self):
-        """If the conversation has grown past MAX_CONTEXT_TOKENS, summarize
-        all turns older than the last KEEP_LAST_TURNS into a rolling summary
-        message, instead of sending them raw on every request."""
+
         tokens_before = self.context.total_tokens()
         if tokens_before <= MAX_CONTEXT_TOKENS:
             return
@@ -154,14 +133,16 @@ class Agent:
         if not old_turns:
             return
 
-        print(f"\n[CONTEXT COMPRESSION] Total tokens ({tokens_before}) exceeded MAX_CONTEXT_TOKENS ({MAX_CONTEXT_TOKENS}).")
-        print(f"[CONTEXT COMPRESSION] Summarizing {len(old_turns)} old turn(s)...")
+        logger.info(
+            "Total tokens (%d) exceeded MAX_CONTEXT_TOKENS (%d); summarizing %d old turn(s).",
+            tokens_before, MAX_CONTEXT_TOKENS, len(old_turns)
+        )
 
         flattened = self._flatten_turns(old_turns)
         previous_summary = self.context.summary or "(niciun rezumat anterior)"
 
-        print(f"[CONTEXT COMPRESSION] Previous summary fed in:\n{previous_summary}\n")
-        print(f"[CONTEXT COMPRESSION] Raw transcript being summarized:\n{flattened}\n")
+        logger.debug("Previous summary fed in:\n%s", previous_summary)
+        logger.debug("Raw transcript being summarized:\n%s", flattened)
 
         summarization_messages = [
             {"role": "system", "content": SUMMARIZATION_SYSTEM_PROMPT},
@@ -174,13 +155,13 @@ class Agent:
         self.context.set_summary(new_summary)
 
         tokens_after = self.context.total_tokens()
-        print(f"[CONTEXT COMPRESSION] New summary:\n{new_summary}\n")
-        print(f"[CONTEXT COMPRESSION] Tokens: {tokens_before} -> {tokens_after} ({len(old_turns)} turn(s) compressed).\n")
+        logger.debug("New summary:\n%s", new_summary)
+        logger.info(
+            "Tokens: %d -> %d (%d turn(s) compressed).",
+            tokens_before, tokens_after, len(old_turns)
+        )
 
     def _select_model(self, user_message):
-        """Pick which model handles this message: the small/fast model for
-        short, simple messages, the main model for anything that looks like
-        a substantive startup question (longer, or mentions business terms)."""
         text = user_message.lower()
         word_count = len(user_message.split())
 
@@ -191,7 +172,6 @@ class Agent:
         return MODEL_NAME if looks_substantive else SUMMARY_MODEL_NAME
 
     def process_message(self, user_message):
-        # Enhance system prompt with relevant search results
         self._enhance_system_prompt_with_search_results(user_message)
 
         self.context.add_message({
@@ -202,7 +182,7 @@ class Agent:
         self._compress_context_if_needed()
 
         selected_model = self._select_model(user_message)
-        print(f"[MODEL SELECTION] Using '{selected_model}' for this message.")
+        logger.debug("Using model '%s' for this message.", selected_model)
 
         message = None
         for round_num in range(MAX_TOOL_ROUNDS):
@@ -217,20 +197,26 @@ class Agent:
             if not tool_calls:
                 break
 
-            print(f"[THINKING] Model decided to use {len(tool_calls)} tool(s) (round {round_num + 1}/{MAX_TOOL_ROUNDS}).")
+            logger.debug(
+                "Model decided to use %d tool(s) (round %d/%d).",
+                len(tool_calls), round_num + 1, MAX_TOOL_ROUNDS
+            )
             self.context.add_message(message)
 
             tool_results = self._handle_tool_calls(tool_calls)
             for result in tool_results:
                 self.context.add_message(result)
         else:
-            print(f"[WARNING] Reached MAX_TOOL_ROUNDS ({MAX_TOOL_ROUNDS}) without a final answer. Forcing a response without tools.")
+            logger.warning(
+                "Reached MAX_TOOL_ROUNDS (%d) without a final answer. Forcing a response without tools.",
+                MAX_TOOL_ROUNDS
+            )
             response = self.llm_client.generate_response(self.context.get_history(), model=selected_model)
             message = response["message"]
 
         content = message.get("content")
         if not content or not content.strip():
-            print("[FALLBACK] Model returned an empty response.")
+            logger.warning("Model returned an empty response.")
             content = NO_RESPONSE_FALLBACK
             message["content"] = content
 

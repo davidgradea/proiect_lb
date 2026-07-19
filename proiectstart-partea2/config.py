@@ -1,15 +1,3 @@
-"""
-Application configuration.
-
-This module contains all configurable settings used by the AI agent.
-
-Future exercises may extend this file with:
-- Model configuration
-- API credentials
-- Prompt templates
-- Embedding settings
-- Logging configuration
-"""
 from dotenv import load_dotenv
 import os
 load_dotenv() 

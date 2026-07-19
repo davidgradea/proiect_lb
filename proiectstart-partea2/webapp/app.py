@@ -10,8 +10,6 @@ import os
 import sys
 from pathlib import Path
 
-# Allow importing the sibling modules (agent.py, config.py, ...) that live
-# one directory up, outside this webapp/ package.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from flask import Flask, Response, render_template, request, redirect, url_for, session
@@ -25,7 +23,7 @@ from embedding_generator import generate_and_save_embeddings
 
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY", os.urandom(24))
-app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # 2 MB cap on imported files
+app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  
 
 _llm_client = LLMClient()
 _agents: dict[tuple[str, str], Agent] = {}
@@ -230,8 +228,6 @@ def import_chat():
     if not isinstance(data, dict):
         return redirect(url_for("chat_root"))
 
-    # Only accept user/assistant turns with string content - never trust
-    # "system"/"tool" roles or malformed entries from an uploaded file.
     messages = [
         {"role": m["role"], "content": m["content"], "timestamp": m.get("timestamp", "")}
         for m in data.get("messages", [])

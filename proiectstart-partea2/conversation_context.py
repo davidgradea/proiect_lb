@@ -1,9 +1,3 @@
-"""
-Conversation memory management.
-
-This module is responsible for storing and retrieving
-messages exchanged between the user and the AI assistant.
-"""
 import json
 import os
 from pathlib import Path
@@ -21,14 +15,6 @@ class ConversationContext:
         self.summary = None
 
     def assemble_system_prompt(self):
-        """
-        Build the final System Prompt by concatenating documents from the Knowledge Base.
-        
-        Includes:
-        - All documents from prompts/
-        - Documents from facts/ marked with always_load: true
-        - Documents from procedures/ marked with always_load: true
-        """
         prompt_sections = []
         
         # 1. Load all prompts
@@ -83,9 +69,6 @@ class ConversationContext:
             return None
 
     def set_rag_context(self, rag_text):
-        """Rebuild the system prompt as base + this turn's RAG context,
-        instead of appending onto whatever was there before. Pass None/empty
-        to clear stale RAG content left over from a previous turn."""
         content = self.base_system_prompt
         if rag_text:
             content += "\n\n" + rag_text
@@ -98,15 +81,9 @@ class ConversationContext:
         return self.messages
 
     def _conversation_start_index(self):
-        """Index where actual conversation turns begin (after system prompt
-        and, if present, the rolling summary message)."""
         return 2 if self.summary is not None else 1
 
     def get_turns(self):
-        """Group conversation messages into turns, each starting with a
-        'user' message and including everything up to (but not including)
-        the next 'user' message. The system prompt and summary message
-        (if any) are excluded."""
         turns = []
         current_turn = []
         for message in self.messages[self._conversation_start_index():]:
@@ -125,8 +102,6 @@ class ConversationContext:
         return sum(count_tokens(m.get("content") or "") for m in self.messages)
 
     def pop_old_turns(self, keep_last_n):
-        """Remove and return all turns older than the last `keep_last_n`,
-        leaving the system prompt, summary message, and recent turns intact."""
         turns = self.get_turns()
         if len(turns) <= keep_last_n:
             return []
@@ -152,31 +127,16 @@ class ConversationContext:
 
 
     def track_input_tokens(self, text):
-        """Track input tokens from user/system message.
-        
-        Args:
-            text (str): The text to count tokens for.
-        """
         tokens = count_tokens(text)
         self.input_tokens += tokens
         return tokens
     
     def track_output_tokens(self, text):
-        """Track output tokens from model response.
-        
-        Args:
-            text (str): The text to count tokens for.
-        """
         tokens = count_tokens(text)
         self.output_tokens += tokens
         return tokens
     
     def get_token_stats(self):
-        """Get current token usage statistics.
-        
-        Returns:
-            dict: Dictionary containing input_tokens and output_tokens counts.
-        """
         return {
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
@@ -184,16 +144,6 @@ class ConversationContext:
         }
     
     def calculate_cost(self):
-        """Calculate the total cost of the conversation based on token usage.
-        
-        Formula:
-            input_cost = input_tokens / 1_000_000 * INPUT_TOKEN_PRICE_PER_MILLION
-            output_cost = output_tokens / 1_000_000 * OUTPUT_TOKEN_PRICE_PER_MILLION
-            total_cost = input_cost + output_cost
-        
-        Returns:
-            dict: Dictionary containing input_cost, output_cost, and total_cost.
-        """
         input_cost = (self.input_tokens / 1_000_000) * INPUT_TOKEN_PRICE_PER_MILLION
         output_cost = (self.output_tokens / 1_000_000) * OUTPUT_TOKEN_PRICE_PER_MILLION
         total_cost = input_cost + output_cost

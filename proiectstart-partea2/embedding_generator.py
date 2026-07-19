@@ -5,11 +5,13 @@ Embeddings are cached in a JSON file to avoid regeneration on subsequent runs.
 """
 
 import json
+import logging
 from pathlib import Path
 from typing import List, Dict
 
 from document_chunker import chunk_documents
 
+logger = logging.getLogger(__name__)
 
 EMBEDDINGS_FILE = Path(__file__).parent / "embeddings.json"
 
@@ -32,30 +34,29 @@ def generate_and_save_embeddings() -> List[Dict]:
     """
     from embeddings_client import EmbeddingsClient
     
-    # Check if embeddings file already exists
     if EMBEDDINGS_FILE.exists():
-        print(f"Loading cached embeddings from {EMBEDDINGS_FILE}...")
+        logger.info("Loading cached embeddings from %s...", EMBEDDINGS_FILE)
         with open(EMBEDDINGS_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
-    
-    print("Generating embeddings for all chunks...")
-    
-    # Load chunks from previous exercise
+
+    logger.info("Generating embeddings for all chunks...")
+
     chunks = chunk_documents()
-    
+
     if not chunks:
-        print("No chunks found. Please run the document chunking exercise first.")
+        logger.warning("No chunks found. Please run the document chunking exercise first.")
         return []
-    
-    # Initialize embeddings client
+
     embeddings_client = EmbeddingsClient()
-    
-    # Generate embeddings for each chunk
+
     embeddings_data = []
     failed_chunks = []
     for i, chunk in enumerate(chunks):
-        print(f"Generating embedding {i + 1}/{len(chunks)} for chunk: {chunk['document_id']}[{chunk['chunk_index']}]")
-        
+        logger.debug(
+            "Generating embedding %d/%d for chunk: %s[%d]",
+            i + 1, len(chunks), chunk["document_id"], chunk["chunk_index"]
+        )
+
         try:
             embedding = embeddings_client.get_embedding(chunk["content"])
             embeddings_data.append({
@@ -64,25 +65,23 @@ def generate_and_save_embeddings() -> List[Dict]:
                 "content": chunk["content"],
                 "embedding": embedding
             })
-        except Exception as e:
-            print(f"Warning: Error generating embedding for chunk {i}: {e}")
+        except Exception:
+            logger.warning("Error generating embedding for chunk %d", i, exc_info=True)
             failed_chunks.append(i)
-            # Continue with next chunk instead of raising
             continue
-    
+
     if failed_chunks:
-        print(f"\nWarning: Failed to generate embeddings for {len(failed_chunks)} chunks: {failed_chunks}")
-    
+        logger.warning("Failed to generate embeddings for %d chunks: %s", len(failed_chunks), failed_chunks)
+
     if not embeddings_data:
-        print("ERROR: No embeddings were generated successfully.")
+        logger.error("No embeddings were generated successfully.")
         raise RuntimeError("Failed to generate any embeddings. Please check API configuration.")
-    
-    # Save embeddings to file
-    print(f"Saving embeddings to {EMBEDDINGS_FILE}...")
+
+    logger.info("Saving embeddings to %s...", EMBEDDINGS_FILE)
     with open(EMBEDDINGS_FILE, "w", encoding="utf-8") as f:
         json.dump(embeddings_data, f, indent=2)
-    
-    print(f"Successfully saved {len(embeddings_data)} embeddings.")
+
+    logger.info("Successfully saved %d embeddings.", len(embeddings_data))
     return embeddings_data
 
 

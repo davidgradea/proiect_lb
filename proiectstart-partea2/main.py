@@ -5,15 +5,18 @@ This module provides a simple command-line
 interface for interacting with the agent.
 """
 
+import logging
+
 from agent import Agent
 from llm_client import LLMClient
 from conversation_context import ConversationContext
 from tools.tools import tools
 from embedding_generator import generate_and_save_embeddings
 
+logger = logging.getLogger(__name__)
+
 
 def main():
-    # Generate/load embeddings on startup
     print("Initializing embeddings...")
     generate_and_save_embeddings()
     print()
@@ -62,10 +65,15 @@ def main():
             print(f"Output cost:   ${costs['output_cost']:.6f}")
             print(f"Total cost:    ${costs['total_cost']:.6f}")
             print(f"------------------------")
-        except Exception as e:
-            print(f"\n[ERROR] A aparut o problema la procesarea mesajului: {e}")
+        except Exception:
+            logger.exception("A aparut o problema la procesarea mesajului")
+            print("\n[EROARE] A aparut o problema la procesarea mesajului.")
             print("Poti incerca din nou cu un alt mesaj.")
 
 
 if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.DEBUG,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
     main()
